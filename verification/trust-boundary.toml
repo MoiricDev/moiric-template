@@ -11,8 +11,7 @@ enforced_since = "c24454ca3d001e0e1249a67e3e2566b60f2c10c1"
 
 [protected.specification]
 paths = [
-    "docs/architecture/00-sovereign-hexagonal-standard.md",
-    "docs/architecture/capabilities.toml",
+    "docs/architecture/",
     "docs/philosophy.md",
 ]
 

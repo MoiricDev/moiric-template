@@ -9,7 +9,8 @@ description: Manage colocated Jujutsu (jj) commits, isolated parallel workspaces
 
 - Always pass `--no-pager` to every `jj` command (`jj --no-pager status`, `jj --no-pager log -r 'all()' --limit 10`).
 - Use SSH remotes (`git@github.com:<owner>/<repo>.git`) when pushing `.github/workflows/*.yml`.
-- Keep `Cargo.lock` unchanged unless a dependency change is approved (`--locked` runs in CI).
+- Keep `Cargo.lock` unchanged unless a dependency change is approved (`--locked` runs in CI); after `cargo xtask rename`, verify `Cargo.lock` was refreshed offline (`cargo update --workspace --offline`) and `enforced_since` points at the new repository root.
+- When a CI gate checks PR labels or description metadata, declare `pull_request.types: [opened, edited, synchronize, reopened, labeled, unlabeled]` so label/body updates re-trigger CI.
 - Never pass `--allow-new` to `jj git push --bookmark <name>`.
 
 ## 2. Two-Room Commit Separation

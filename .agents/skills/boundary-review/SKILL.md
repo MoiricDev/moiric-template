@@ -15,12 +15,14 @@ Judge changes by concrete failure mechanisms on the reviewed revision rather tha
 
 ## 2. Two-Room and Ratchet Audit
 
-- Confirm commits are ordered `specification` -> `verifier` -> `implementation` and `cargo xtask check-trust-boundary --base develop` passes.
-- Confirm `cargo xtask ratchet` passes: files stay within `350` lines (`200` in `ports`), and inner crates carry zero `let _ =` or `.unwrap_or_default()` silent masks.
-- Confirm `[profile.release] overflow-checks = true` remains intact in root `Cargo.toml`.
+- Confirm commits are ordered `specification` -> `verifier` -> `implementation` and `cargo xtask check-trust-boundary --base develop` passes (and fails closed if `--base` does not resolve).
+- Confirm `cargo xtask ratchet` passes: files stay within `350` lines (`200` in `ports`), and inner crates carry zero `let _ =`, `.unwrap_or_default()`, `.unwrap_or(0)`, `.ok();`, or `drop(call())` silent masks (including code after `#[cfg(test)]` blocks or under `#[cfg(any(unix, test))]`).
+- Confirm `cargo xtask policy` passes: `AGENTS.md <= 150` lines, `CLAUDE.md` is `@AGENTS.md`, `[profile.release] overflow-checks = true` remains intact, zero `.py`/`.sh` scripts exist, and `zizmor --offline .github/workflows` plus `actionlint` report zero findings.
+- Confirm dependency audits inspect `[target.<cfg>.dependencies]`, `[dependencies.<crate>]`, and `package = "..."` aliases, and that release workflows never enable build caches (`cache-poisoning`).
 
 ## 3. Supply Chain and Containment Audit
 
-- Confirm no credentials, host-specific paths, or `/tmp` paths appear in source, tests, docs, or workflows.
+- Confirm no credentials, host-specific paths, or `/tmp` paths appear in source, tests, docs, or workflows (use `$RUNNER_TEMP` in CI).
+- Confirm any private foundation deploy key step appears in every workflow and job that runs Cargo (`ci.yml`, `verify.yml`, `release.yml`) and fails fast on an empty secret.
 - Confirm any new external dependency is justified and passes `deny.toml` license and source rules.
 - Report findings with the concrete failure condition, affected path, and required fix.
