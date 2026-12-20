@@ -5,6 +5,7 @@ Skeleton is a Rust `1.100.1` (Edition `2024`) Sans-I/O hexagonal workspace built
 ## Authoritative References
 
 - Normative standard: [docs/architecture/00-sovereign-hexagonal-standard.md](docs/architecture/00-sovereign-hexagonal-standard.md)
+- CI and verification playbook: [docs/architecture/01-ci-and-verification-playbook.md](docs/architecture/01-ci-and-verification-playbook.md)
 - Engineering commitments: [docs/philosophy.md](docs/philosophy.md)
 - Baseline decisions: [docs/adr/0000-template-baseline.md](docs/adr/0000-template-baseline.md)
 - Capability registry: [docs/architecture/capabilities.toml](docs/architecture/capabilities.toml)
