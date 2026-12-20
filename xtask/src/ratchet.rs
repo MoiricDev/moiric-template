@@ -3,9 +3,11 @@
 use std::path::Path;
 
 use crate::checks::{Layer, classify_layer};
+use crate::manifest::load_workspace_members;
+use crate::scan::{is_ident_before, scrub_comments_and_strings, strip_cfg_test_items};
 use crate::util::{
-    CheckResult, CheckStatus, collect_rs_files, find_value, load_workspace_members,
-    non_test_prefix, parse_sections, parse_string_list, read_text,
+    CheckResult, CheckStatus, collect_rs_files, find_value, parse_sections, parse_string_list,
+    read_text,
 };
 
 pub fn check_ratchet(root: &Path) -> CheckResult {
@@ -57,11 +59,17 @@ fn run_check_ratchet(root: &Path) -> Result<usize, String> {
                 ));
             }
             if matches!(layer, Layer::Kernel | Layer::Ports | Layer::App) {
-                let code = non_test_prefix(&src);
+                let code = strip_cfg_test_items(&scrub_comments_and_strings(&src));
                 for mask in &masks {
                     if code.contains(mask.as_str()) {
                         errors.push(format!("{}: silent error mask `{mask}`", file.display()));
                     }
+                }
+                if contains_drop_call_mask(&code) {
+                    errors.push(format!(
+                        "{}: silent error mask `drop(call())` (only RAII `drop(var)` is allowed)",
+                        file.display()
+                    ));
                 }
             }
         }
@@ -70,4 +78,43 @@ fn run_check_ratchet(root: &Path) -> Result<usize, String> {
         return Err(errors.join("; "));
     }
     Ok(total_files)
+}
+
+/// Returns `true` when scrubbed non-test code hides a call result via `drop(expr())`.
+/// Plain variable drops (`drop(guard)`) remain allowed for explicit RAII release.
+pub fn contains_drop_call_mask(scrubbed_non_test: &str) -> bool {
+    let bytes = scrubbed_non_test.as_bytes();
+    let len = bytes.len();
+    let mut i = 0usize;
+    while i + 4 < len {
+        if &bytes[i..i + 4] == b"drop" && !is_ident_before(bytes, i) {
+            let mut j = i + 4;
+            while j < len && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            if j < len && bytes[j] == b'(' {
+                let mut depth = 1usize;
+                let mut inner_call = false;
+                j += 1;
+                while j < len && depth > 0 {
+                    match bytes[j] {
+                        b'(' => {
+                            inner_call = true;
+                            depth += 1;
+                        }
+                        b')' => depth -= 1,
+                        _ => {}
+                    }
+                    j += 1;
+                }
+                if inner_call {
+                    return true;
+                }
+                i = j;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    false
 }

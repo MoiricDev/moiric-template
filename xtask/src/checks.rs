@@ -3,9 +3,11 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use crate::manifest::{load_normal_deps, load_workspace_members};
+use crate::scan::{scrub_comments_and_strings, strip_cfg_test_items};
 use crate::util::{
-    CheckResult, CheckStatus, collect_rs_files, find_value, load_normal_deps,
-    load_workspace_members, non_test_prefix, parse_sections, parse_string_list, read_text, unquote,
+    CheckResult, CheckStatus, collect_rs_files, find_value, parse_sections, parse_string_list,
+    read_text, unquote,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -191,10 +193,10 @@ fn run_check_core_purity(root: &Path) -> Result<usize, String> {
         collect_rs_files(&dir.join("src"), &mut rs_files)?;
         for file in rs_files {
             let src = read_text(&file)?;
-            let code = non_test_prefix(&src);
-            if code.contains("std::") {
+            let code = strip_cfg_test_items(&scrub_comments_and_strings(&src));
+            if contains_std_import(&code) {
                 errors.push(format!(
-                    "{}: contains `std::` in no_std crate",
+                    "{}: contains `std` reference in no_std crate",
                     file.display()
                 ));
             }
@@ -289,4 +291,22 @@ fn run_check_capabilities(root: &Path) -> Result<usize, String> {
         return Err(errors.join("; "));
     }
     Ok(active)
+}
+
+/// Returns `true` when scrubbed non-test code references `std` (`std::`, `extern crate std`, `use std;`).
+pub fn contains_std_import(scrubbed_non_test: &str) -> bool {
+    if scrubbed_non_test.contains("std::") {
+        return true;
+    }
+    for line in scrubbed_non_test.lines() {
+        let compact: String = line.split_whitespace().collect::<Vec<_>>().join(" ");
+        if compact.contains("extern crate std")
+            || compact.contains("use std;")
+            || compact.contains("use ::std;")
+            || compact.contains("use ::std::")
+        {
+            return true;
+        }
+    }
+    false
 }

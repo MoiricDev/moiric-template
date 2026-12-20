@@ -45,7 +45,9 @@ fn run_check_trust_boundary(
         return Ok((0, Some("no HEAD commit yet".to_string())));
     }
     if !git_ok(root, &["rev-parse", "--verify", base_ref]) {
-        return Ok((0, Some(format!("base ref `{base_ref}` not present yet"))));
+        return Err(format!(
+            "base ref `{base_ref}` does not resolve in git; fetch full history (`fetch-depth: 0`) or pass a valid `--base`"
+        ));
     }
 
     let range = format!("{base_ref}..HEAD");
@@ -198,8 +200,57 @@ pub fn run_rename(root: &Path, new_name: &str) -> Result<(), String> {
     }
 
     rewrite_tree(root, new_name, &new_snake, &new_title)?;
-    let _ = Command::new("cargo").current_dir(root).arg("fmt").status();
+    reset_enforced_since_for_repo(root)?;
+    let lock_status = Command::new("cargo")
+        .current_dir(root)
+        .args(["update", "--workspace", "--offline"])
+        .status()
+        .map_err(|e| format!("failed to run cargo update --workspace --offline: {e}"))?;
+    if !lock_status.success() {
+        return Err(format!(
+            "cargo update --workspace --offline exited with {lock_status}"
+        ));
+    }
+    let fmt_status = Command::new("cargo")
+        .current_dir(root)
+        .arg("fmt")
+        .status()
+        .map_err(|e| format!("failed to run cargo fmt: {e}"))?;
+    if !fmt_status.success() {
+        return Err(format!("cargo fmt exited with {fmt_status}"));
+    }
     println!("renamed skeleton -> {new_name} (run `cargo xtask verify --base HEAD`)");
+    Ok(())
+}
+
+fn reset_enforced_since_for_repo(root: &Path) -> Result<(), String> {
+    let tb_path = root.join("verification/trust-boundary.toml");
+    if !tb_path.is_file() {
+        return Ok(());
+    }
+    let next_since = git_stdout(root, &["rev-parse", "HEAD"])
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "all".to_string());
+    let text = read_text(&tb_path)?;
+    let mut replaced = false;
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        if line.trim_start().starts_with("enforced_since") && line.contains('=') {
+            lines.push(format!("enforced_since = \"{next_since}\""));
+            replaced = true;
+        } else {
+            lines.push(line.to_string());
+        }
+    }
+    if replaced {
+        let mut out = lines.join("\n");
+        if text.ends_with('\n') {
+            out.push('\n');
+        }
+        fs::write(&tb_path, out).map_err(|e| format!("write {}: {e}", tb_path.display()))?;
+    }
     Ok(())
 }
 
@@ -226,12 +277,18 @@ fn rewrite_tree(
     let entries = fs::read_dir(dir).map_err(|e| format!("read_dir {}: {e}", dir.display()))?;
     for entry in entries {
         let entry = entry.map_err(|e| format!("read_dir entry: {e}"))?;
+        let ft = entry
+            .file_type()
+            .map_err(|e| format!("file_type {}: {e}", entry.path().display()))?;
+        if ft.is_symlink() {
+            continue;
+        }
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
         if name == ".git" || name == ".jj" || name == "target" || name == "Cargo.lock" {
             continue;
         }
-        if path.is_dir() {
+        if ft.is_dir() {
             rewrite_tree(&path, new_kebab, new_snake, new_title)?;
             continue;
         }

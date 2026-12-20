@@ -1,8 +1,14 @@
 //! Minimal line-based TOML helpers and shared five-state reporting for `xtask`.
 //! Zero external dependencies.
 
+use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+
+/// Returns `true` when running inside a continuous integration environment (`CI=true` or `CI=1`).
+pub fn is_ci() -> bool {
+    env::var("CI").is_ok_and(|v| v == "true" || v == "1")
+}
 
 /// Five-state epistemic result printed by every verification check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -198,8 +204,14 @@ pub fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String
     let entries = fs::read_dir(dir).map_err(|e| format!("read_dir {}: {e}", dir.display()))?;
     for entry in entries {
         let entry = entry.map_err(|e| format!("read_dir entry {}: {e}", dir.display()))?;
+        let ft = entry
+            .file_type()
+            .map_err(|e| format!("file_type {}: {e}", entry.path().display()))?;
+        if ft.is_symlink() {
+            continue;
+        }
         let path = entry.path();
-        if path.is_dir() {
+        if ft.is_dir() {
             collect_rs_files(&path, out)?;
         } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
             out.push(path);
@@ -207,56 +219,4 @@ pub fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String
     }
     out.sort();
     Ok(())
-}
-
-/// Loads workspace member crate names and their directory paths from root `Cargo.toml`.
-pub fn load_workspace_members(root: &Path) -> Result<Vec<(String, PathBuf)>, String> {
-    let root_toml = read_text(&root.join("Cargo.toml"))?;
-    let sections = parse_sections(&root_toml);
-    let raw_members = find_value(&sections, "workspace", "members")
-        .ok_or_else(|| "root Cargo.toml missing [workspace].members".to_string())?;
-    let mut members = Vec::new();
-    for rel in parse_string_list(raw_members) {
-        let dir = root.join(&rel);
-        let manifest = read_text(&dir.join("Cargo.toml"))?;
-        let m_sections = parse_sections(&manifest);
-        let name = find_value(&m_sections, "package", "name")
-            .map(unquote)
-            .ok_or_else(|| format!("{}/Cargo.toml missing [package].name", rel))?;
-        members.push((name, dir));
-    }
-    Ok(members)
-}
-
-/// Returns direct `[dependencies]` and `[build-dependencies]` crate names for a member.
-/// Skips `[dev-dependencies]` so test harnesses may depend on fakes.
-pub fn load_normal_deps(member_dir: &Path) -> Result<Vec<String>, String> {
-    let manifest = read_text(&member_dir.join("Cargo.toml"))?;
-    let sections = parse_sections(&manifest);
-    let mut deps = Vec::new();
-    for (sec, entries) in &sections {
-        if sec == "dependencies" || sec == "build-dependencies" {
-            for (k, _) in entries {
-                let normalized = k.split('.').next().unwrap_or(k.as_str()).trim();
-                if !normalized.is_empty() && !deps.iter().any(|d| d == normalized) {
-                    deps.push(normalized.to_string());
-                }
-            }
-        }
-    }
-    Ok(deps)
-}
-
-/// Returns the source slice excluding `#[cfg(test)]` modules (only strips when
-/// `#[cfg(test)]` starts at column 0 of a line, preventing appends inside tests
-/// from escaping purity checks).
-pub fn non_test_prefix(src: &str) -> &str {
-    src.split_inclusive('\n')
-        .scan(0usize, |offset, line| {
-            let start = *offset;
-            *offset += line.len();
-            Some((start, line))
-        })
-        .find(|(_, line)| line.starts_with("#[cfg(test)]"))
-        .map_or(src, |(idx, _)| &src[..idx])
 }
