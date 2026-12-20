@@ -33,7 +33,9 @@ Every repository carries four governance files checked by `xtask`:
 - `crates/<repo>-{kernel,ports,app}/PURITY.toml` declares `#![no_std]`, `#![forbid(unsafe_code)]`, `build_scripts = false`, allowlisted dependencies, denied dependency classes, and forbidden inner-crate tokens.
 - `docs/architecture/capabilities.toml` maps each active capability to one owning `<crate>::<symbol>`, `api_surface`, and `cli_command`.
 - `verification/trust-boundary.toml` partitions `[protected.specification]`, `[protected.verifier]`, and `[implementation]` paths for Two-Room Frozen-Proof enforcement.
-- `xtask/RATCHET.toml` caps file line counts (`350` lines default, `200` lines in `ports`) and rejects silent error masks in inner crates.
+- `xtask/RATCHET.toml` caps file line counts (`350` lines default, `200` lines in `ports`) and rejects silent error masks (`let _ =`, `.unwrap_or_default()`, `.unwrap_or(0)`, `.ok();`, and `drop(call())`) in inner crates.
+
+`xtask` must enforce every invariant written in `AGENTS.md` rather than leaving rules on paper. Dependency checks must read `[dependencies]`, `[build-dependencies]`, `[dependencies.<crate>]`, `[target.<cfg>.dependencies]`, and `package = "..."` aliases. Source scanners must strip comments, string literals, and only genuine `#[cfg(test)]` or `#[cfg(all(..., test))]` items so production code placed after a test module or gated behind `#[cfg(any(unix, test))]` stays visible. Repository policy checks must verify `AGENTS.md` (`<= 150` lines), `CLAUDE.md` (`@AGENTS.md`), `[profile.release] overflow-checks = true`, zero `.py` or `.sh` repository scripts, `RUSTDOCFLAGS="-D warnings" cargo doc`, and GitHub Actions workflow linters (`zizmor` and `actionlint`).
 
 Required commands:
 
@@ -42,11 +44,12 @@ cargo xtask check-layers
 cargo xtask check-core-purity
 cargo xtask capabilities check
 cargo xtask ratchet
+cargo xtask policy
 cargo xtask check-trust-boundary --base develop
 cargo xtask verify --base develop
 ```
 
-Every check reports one of five states: `passed`, `failed`, `not_run`, `skipped`, or `inconclusive`. A check that did not execute is never reported as `passed`.
+Every check reports one of five states: `passed`, `failed`, `not_run`, `skipped`, or `inconclusive`. A check that did not execute is never reported as `passed`. In continuous integration (`CI=true`), `not_run` and `inconclusive` fail closed with a non-zero exit code alongside `failed`, and an unresolved `--base` ref fails rather than skipping. For concrete CI failure modes and operational fixes learned across fleet repositories, see [CI and Verification Playbook](01-ci-and-verification-playbook.md).
 
 ## Branching and Merge Policy
 

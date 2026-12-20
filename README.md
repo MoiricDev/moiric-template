@@ -38,6 +38,7 @@ Baseline `MoiricDev` Rust `1.100.1` workspace combining a `#![no_std]` Sans-I/O 
 
 - [AGENTS.md](AGENTS.md): compact agent entry point (`<= 150` lines).
 - [Sovereign Hexagonal Standard](docs/architecture/00-sovereign-hexagonal-standard.md): normative layer, purity, and merge rules.
+- [CI and Verification Playbook](docs/architecture/01-ci-and-verification-playbook.md): CI failure modes, runner traps, and ratchet guardrails learned across fleet repos.
 - [Engineering Commitments](docs/philosophy.md): eight core commitments.
 - [ADR-0000](docs/adr/0000-template-baseline.md): reconciliation between `HexCore` and `Signet`.
 - [Contributing](CONTRIBUTING.md): Two-Room Frozen-Proof commit order and rebase-only merges.
